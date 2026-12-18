@@ -9,7 +9,7 @@ function fields(b: any) {
   if (!title) throw new HttpError(400, 'Give the gift a name.');
   const occasion = OCCASIONS.includes(b.occasion) ? b.occasion : 'any';
   const priority = [1, 2, 3].includes(Number(b.priority)) ? Number(b.priority) : 2;
-  return { title, url: httpsOnly(str(b.url, 1000)), price: str(b.price, 60), notes: str(b.notes, 1000), occasion, priority };
+  return { title, url: httpsOnly(str(b.url, 1000)), price: str(b.price, 60), notes: str(b.notes, 1000), occasion, priority, image: httpsOnly(str(b.image, 1000)) };
 }
 
 export default route(async (req, _res, me) => {
@@ -22,8 +22,8 @@ export default route(async (req, _res, me) => {
     const secret = owner !== me;
     const f = fields(b);
     const id = randomUUID();
-    await sql`insert into items (id, owner, title, url, price, notes, occasion, priority, secret, added_by, received, created_at)
-              values (${id}, ${owner}, ${f.title}, ${f.url}, ${f.price}, ${f.notes}, ${f.occasion}, ${f.priority}, ${secret}, ${me}, false, ${Date.now()})`;
+    await sql`insert into items (id, owner, title, url, price, notes, occasion, priority, secret, added_by, received, created_at, image)
+              values (${id}, ${owner}, ${f.title}, ${f.url}, ${f.price}, ${f.notes}, ${f.occasion}, ${f.priority}, ${secret}, ${me}, false, ${Date.now()}, ${f.image})`;
     if (secret) await sql`insert into reservations (item_id, by_key, status, at) values (${id}, ${me}, 'reserved', ${Date.now()})`;
     return { ok: true, id };
   }
@@ -40,7 +40,7 @@ export default route(async (req, _res, me) => {
       return { ok: true };
     }
     const f = fields({ ...item, ...b });
-    await sql`update items set title = ${f.title}, url = ${f.url}, price = ${f.price}, notes = ${f.notes}, occasion = ${f.occasion}, priority = ${f.priority} where id = ${id}`;
+    await sql`update items set title = ${f.title}, url = ${f.url}, price = ${f.price}, notes = ${f.notes}, occasion = ${f.occasion}, priority = ${f.priority}, image = ${b.image === undefined ? item.image : f.image} where id = ${id}`;
     return { ok: true };
   }
   if (req.method === 'DELETE') {

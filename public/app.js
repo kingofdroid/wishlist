@@ -5,7 +5,7 @@ const MONTHS=['January','February','March','April','May','June','July','August',
 const OCC={any:'Any occasion',birthday:'Birthday',christmas:'Christmas'};
 const POLL_MS=8000;
 const S={me:null,route:'home',members:{},items:{},res:{},loaded:false,offline:false,
-  draft:{title:'',url:'',price:'',notes:'',occasion:'any',priority:'2'},
+  draft:{title:'',url:'',price:'',notes:'',occasion:'any',priority:'2',image:''},
   finder:{forKey:'',brief:'',budget:'',ship:'Canada',occasion:'any',results:null,busy:false,err:''},
   surprise:null,loginErr:'',loginBusy:false,itemFinder:{id:null}};
 const $=id=>document.getElementById(id);
@@ -136,23 +136,42 @@ function amazonCard(key){const a=(S.members[key]||{}).amazon;let url=a&&a.url||'
     A.msg?el('div',{class:'banner'+(A.err?' err':''),style:'margin:10px 0 0',text:A.msg}):null,
     el('p',{class:'muted',style:'font-size:13px;margin:10px 0 0',text:'It refreshes itself every 5 days: new Amazon items appear here, removed ones drop off, and anything bought through Amazon is tagged for everyone except you. Amazon sometimes blocks automated reads; when that happens the last import is kept and it retries the next day.'}));}
 function bdayPhrase(b){const d=daysUntil(nextOccurrence(b.month,b.day));return d===0?'that is today!':d===1?'tomorrow':'in '+d+' days';}
+
+/* ---------- link lookup: paste a product link, get title/price/details/image ---------- */
+let lookupSeq=0;
+function attachLookup(urlInput,d,fields,statusEl){let timer=null;const run=async()=>{const u=(d.url||'').trim();if(!/^https?:\/\/\S+\.\S+/i.test(u))return;if(d.title.trim()&&d.price.trim()&&d.notes.trim())return;
+    const seq=++lookupSeq;statusEl.textContent='Looking up the product…';statusEl.hidden=false;
+    try{const r=await api('lookup','POST',{url:u});if(seq!==lookupSeq)return;let filled=[];
+      if(!d.title.trim()&&r.title){d.title=r.title;fields.title.value=r.title;filled.push('title');}
+      if(!d.price.trim()&&r.price){d.price=r.price;fields.price.value=r.price;filled.push('price');}
+      if(!d.notes.trim()&&r.notes){d.notes=r.notes;fields.notes.value=r.notes;filled.push('details');}
+      if(r.image)d.image=r.image;
+      statusEl.textContent=filled.length?'Filled in '+filled.join(', ')+' from the link. Edit anything before adding.':'Nothing new to fill in from that link.';}
+    catch(e){if(seq===lookupSeq)statusEl.textContent=e.message;}};
+  urlInput.addEventListener('input',()=>{clearTimeout(timer);timer=setTimeout(run,700);});
+  urlInput.addEventListener('paste',()=>{clearTimeout(timer);timer=setTimeout(run,100);});}
 function addItemCard(key){const d=S.draft;const f=(id,ph,k,type)=>{const i=el(type==='textarea'?'textarea':'input',{class:'in',id,placeholder:ph,type:type==='textarea'?null:(type||'text'),oninput:e=>{d[k]=e.target.value;}});i.value=d[k];return i;};
   const occ=el('select',{class:'in',id:'ad-occ',onchange:e=>{d.occasion=e.target.value;}},Object.entries(OCC).map(([v,n])=>el('option',{value:v,selected:d.occasion===v},n)));
   const pri=el('select',{class:'in',id:'ad-pri',onchange:e=>{d.priority=e.target.value;}},[['3','Really want'],['2','Would like'],['1','Nice to have']].map(([v,n])=>el('option',{value:v,selected:d.priority===v},n)));
+  const F={title:f('ad-title','e.g. Fjällräven Kånken backpack, graphite','title'),url:f('ad-url','Paste a product link and the rest fills itself in','url','url'),price:f('ad-price','e.g. $80','price'),notes:f('ad-notes','Size, colour, which edition, where it is cheapest…','notes','textarea')};
+  const status=el('div',{class:'full muted',style:'font-size:13px',hidden:true});attachLookup(F.url,d,F,status);
   return el('div',{class:'card',style:'margin-bottom:12px'},el('h2',{text:'Add a wish'}),el('form',{class:'f',onsubmit:async e=>{e.preventDefault();const t=d.title.trim();if(!t)return toast('Give the gift a name.',true);
-      if(await addItem({title:t,url:d.url.trim(),price:d.price.trim(),notes:d.notes.trim(),occasion:d.occasion,priority:+d.priority})){S.draft={title:'',url:'',price:'',notes:'',occasion:d.occasion,priority:'2'};toast('Added to your list.');render();}}},
-    el('label',{class:'fl full'},'What is it?',f('ad-title','e.g. Fjällräven Kånken backpack, graphite','title')),
-    el('label',{class:'fl'},'Link',f('ad-url','https://…','url','url')),el('label',{class:'fl'},'Rough price',f('ad-price','e.g. $80','price')),
-    el('label',{class:'fl'},'Occasion',occ),el('label',{class:'fl'},'How much do you want it?',pri),
-    el('label',{class:'fl full'},'Details',f('ad-notes','Size, colour, which edition, where it is cheapest…','notes','textarea')),
+      if(await addItem({title:t,url:d.url.trim(),price:d.price.trim(),notes:d.notes.trim(),occasion:d.occasion,priority:+d.priority,image:d.image||''})){S.draft={title:'',url:'',price:'',notes:'',occasion:d.occasion,priority:'2',image:''};toast('Added to your list.');render();}}},
+    el('label',{class:'fl full'},'Link',F.url),status,
+    el('label',{class:'fl full'},'What is it?',F.title),
+    el('label',{class:'fl'},'Rough price',F.price),el('label',{class:'fl'},'Occasion',occ),el('label',{class:'fl'},'Priority',pri),
+    el('label',{class:'fl full'},'Details',F.notes),
     el('div',{class:'full row'},el('button',{class:'btn primary',type:'submit'},'Add to my list'))));}
-function surpriseForm(key){const d={title:'',url:'',price:'',notes:''};
+function surpriseForm(key){const d={title:'',url:'',price:'',notes:'',image:''};
   const f=(id,ph,k)=>el('input',{class:'in',id,placeholder:ph,oninput:e=>{d[k]=e.target.value;}});
+  const F={url:f('sp-url','Paste a product link and the rest fills itself in','url'),title:f('sp-title','What are you thinking of?','title'),price:f('sp-price','e.g. $40','price'),notes:f('sp-notes','Why it suits them, options…','notes')};
+  const status=el('div',{class:'full muted',style:'font-size:13px',hidden:true});attachLookup(F.url,d,F,status);
   return el('div',{class:'card',style:'margin-top:12px'},el('h3',{text:'Surprise gift for '+nameOf(key)}),el('p',{class:'muted',style:'font-size:14px;margin:4px 0 10px',text:'It is reserved to you straight away, so nobody else buys the same thing.'}),
     el('form',{class:'f',onsubmit:async e=>{e.preventDefault();const t=d.title.trim();if(!t)return toast('Give the gift a name.',true);
-      if(await addItem({owner:key,title:t,url:d.url.trim(),price:d.price.trim(),notes:d.notes.trim()})){S.surprise=null;toast('Surprise added and reserved to you.');render();}}},
-      el('label',{class:'fl full'},'Gift',f('sp-title','What are you thinking of?','title')),el('label',{class:'fl'},'Link',f('sp-url','https://…','url')),el('label',{class:'fl'},'Price',f('sp-price','e.g. $40','price')),
-      el('label',{class:'fl full'},'Notes',f('sp-notes','Why it suits them, options…','notes')),
+      if(await addItem({owner:key,title:t,url:d.url.trim(),price:d.price.trim(),notes:d.notes.trim(),image:d.image||''})){S.surprise=null;toast('Surprise added and reserved to you.');render();}}},
+      el('label',{class:'fl full'},'Link',F.url),status,
+      el('label',{class:'fl full'},'Gift',F.title),el('label',{class:'fl'},'Price',F.price),
+      el('label',{class:'fl full'},'Notes',F.notes),
       el('div',{class:'full row'},el('button',{class:'btn primary',type:'submit'},'Add surprise'),el('button',{class:'btn',type:'button',onclick:()=>{S.surprise=null;render();}},'Cancel'))));}
 
 function itemRow(i,o){const mine=i.owner===S.me;const r=mine?null:o.res;const href=safeHref(i.url);const az=i.source==='amazon';const bought=!mine&&i.extPurchased;
