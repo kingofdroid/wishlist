@@ -1,10 +1,49 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "functions": {
-    "api/finder.ts": { "maxDuration": 120 },
-    "api/amazon.ts": { "maxDuration": 60 },
-    "api/sync.ts": { "maxDuration": 300 }
+    "api/finder.ts": {
+      "maxDuration": 120
+    },
+    "api/amazon.ts": {
+      "maxDuration": 60
+    },
+    "api/sync.ts": {
+      "maxDuration": 300
+    }
   },
-  "crons": [{ "path": "/api/sync", "schedule": "0 14 * * *" }],
-  "headers": [{ "source": "/api/(.*)", "headers": [{ "key": "Cache-Control", "value": "no-store" }] }]
+  "crons": [
+    {
+      "path": "/api/sync",
+      "schedule": "0 14 * * *"
+    }
+  ],
+  "headers": [
+    {
+      "source": "/api/(.*)",
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "no-store"
+        }
+      ]
+    },
+    {
+      "source": "/(.*)\\.(js|css|html)",
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "public, max-age=0, must-revalidate"
+        }
+      ]
+    },
+    {
+      "source": "/",
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "public, max-age=0, must-revalidate"
+        }
+      ]
+    }
+  ]
 }
