@@ -81,3 +81,8 @@ textarea.in{min-height:76px;resize:vertical}
 .login h2{font-size:24px;font-weight:600;margin-bottom:8px}
 .theme{background:transparent;border:1px solid var(--line);border-radius:var(--r);padding:7px 10px;font-size:12px;cursor:pointer;color:var(--muted);display:inline-flex;align-items:center;gap:6px}
 .theme:hover{color:var(--ink);border-color:var(--ink)}
+.item .t{display:flex;gap:12px;align-items:baseline;flex-wrap:wrap}
+.item .t a,.item .t>span:first-child{min-width:0}
+.price{font-weight:600;font-size:15px;white-space:nowrap;font-variant-numeric:tabular-nums}
+.price.none{font-weight:400;font-size:12px;color:var(--muted)}
+.banner.ok{border-left-color:var(--ok);background:var(--ok-soft);color:var(--ink)}

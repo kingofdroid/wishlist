@@ -79,7 +79,7 @@ function loginScreen(){let who=localStorage.getItem('fw:me')||'';let pw='';
   const people=el('div',{class:'people'},FAMILY.map(f=>el('button',{class:'btn'+(who===f.key?' primary':''),type:'button',onclick:()=>{who=f.key;people.querySelectorAll('button').forEach(b=>b.classList.toggle('primary',b.dataset.k===f.key));},'data-k':f.key},f.name)));
   return el('div',{class:'login'},el('div',{class:'card'},el('h2',{text:'Who are you?'}),el('p',{class:'muted',style:'margin:0 0 8px;font-size:14px',text:'Pick your name and type the family password. Your own list hides what others plan for you, so pick honestly.'}),
     people,el('form',{style:'margin-top:14px;display:grid;gap:10px',onsubmit:async e=>{e.preventDefault();if(!who)return toast('Pick your name first.',true);if(!pw)return toast('Type the family password.',true);
-      S.loginBusy=true;btn.disabled=true;try{await api('login','POST',{password:pw,me:who});localStorage.setItem('fw:me',who);S.loginErr='';S.me=who;render();await load();startPolling();}
+      S.loginBusy=true;btn.disabled=true;try{await api('login','POST',{password:pw,me:who});localStorage.setItem('fw:me',who);S.loginErr='';S.me=who;S.amazon=null;S.itemFinder={id:null};S.finder.forKey='';render();await load();startPolling();}
       catch(ex){S.loginErr=ex.message;err.textContent=ex.message;err.style.display='block';}finally{S.loginBusy=false;btn.disabled=false;}}},
       pwIn,err,btn=el('button',{class:'btn primary',type:'submit',style:'justify-content:center;padding:12px'},'Open the wishlists'))));
   var btn;}
@@ -119,11 +119,13 @@ function renderList(main,key){const mine=key===S.me;const m=S.members[key]||{};
 }
 function ago(ts){if(!ts)return'never';const d=Math.round((Date.now()-ts)/86400000);if(d<=0)return'today';if(d===1)return'yesterday';return d+' days ago';}
 function syncPhrase(a){if(!a)return'';if(!a.syncedAt)return', not imported yet';const next=Math.max(0,Math.ceil((a.syncedAt+5*86400000-Date.now())/86400000));return', refreshed '+ago(a.syncedAt)+(next?', next refresh in '+next+' day'+(next===1?'':'s'):', refreshing today');}
-function amazonCard(key){const a=(S.members[key]||{}).amazon;let url=a&&a.url||'';const A=S.amazon||(S.amazon={busy:false,msg:''});
+function amazonCard(key){const a=(S.members[key]||{}).amazon;let url=a&&a.url||'';if(!S.amazon||S.amazon.forKey!==key)S.amazon={forKey:key,busy:false,msg:'',err:false};const A=S.amazon;
   const inp=el('input',{class:'in',id:'az-url',placeholder:'https://www.amazon.ca/hz/wishlist/ls/XXXXXXXXXXXX',oninput:e=>{url=e.target.value;}});inp.value=url;
-  const act=async(action,okMsg)=>{A.busy=true;A.msg='';render();try{const r=await api('amazon','POST',{action,url});const s=r.summary;A.msg=s?('Imported '+s.total+' item'+(s.total===1?'':'s')+(s.added?', '+s.added+' new':'')+(s.removed?', '+s.removed+' gone from Amazon':'')+(s.purchased?', '+s.purchased+' marked bought on Amazon':'')+'.'):okMsg;}
+  const act=async(action,okMsg)=>{A.busy=true;A.msg='';A.err=false;render();try{const r=await api('amazon','POST',{action,url});const s=r.summary;A.msg=s?('Imported '+s.total+' item'+(s.total===1?'':'s')+(s.added?', '+s.added+' new':'')+(s.removed?', '+s.removed+' gone from Amazon':'')+(s.purchased?', '+s.purchased+' marked bought on Amazon':'')+'.'):okMsg;}
     catch(e){A.msg=e.message;A.err=true;}A.busy=false;await load();render();};
-  const status=a?el('div',{class:'muted',style:'font-size:14px',text:(a.name?'“'+a.name+'”':'Connected')+syncPhrase(a)+'.'+(a.error?' Last attempt failed: '+a.error:'')}):el('div',{class:'muted',style:'font-size:14px',text:'Paste the share link of your Amazon wishlist. On Amazon: open the list, choose Share (or “Send list to others”), set it to anyone with the link, copy the link.'});
+  const count=itemsFor(key).filter(i=>i.source==='amazon'&&!i.received).length;
+  const status=a?el('div',{class:'banner ok',style:'margin:0'},el('strong',{text:'We’re tracking your Amazon wishlist'+(a.name?' “'+a.name+'”':'')+'.'}),' '+count+' item'+(count===1?'':'s')+' on it right now'+syncPhrase(a)+'.'+(a.error?' Last refresh attempt failed: '+a.error:''))
+    :el('div',{class:'muted',style:'font-size:14px',text:'Paste the share link of your Amazon wishlist. On Amazon: open the list, choose Share (or “Send list to others”), set it to anyone with the link, copy the link.'});
   return el('div',{class:'card',style:'margin-bottom:12px'},el('h2',{text:'Import from Amazon'}),status,
     el('form',{class:'f',style:'margin-top:10px',onsubmit:e=>{e.preventDefault();if(!url.trim())return toast('Paste the wishlist link first.',true);act('connect');}},
       el('label',{class:'fl full'},'Wishlist link',inp),
@@ -153,12 +155,11 @@ function surpriseForm(key){const d={title:'',url:'',price:'',notes:''};
       el('div',{class:'full row'},el('button',{class:'btn primary',type:'submit'},'Add surprise'),el('button',{class:'btn',type:'button',onclick:()=>{S.surprise=null;render();}},'Cancel'))));}
 
 function itemRow(i,o){const mine=i.owner===S.me;const r=mine?null:o.res;const href=safeHref(i.url);const az=i.source==='amazon';const bought=!mine&&i.extPurchased;
-  const title=el('div',{class:'t'},href?el('a',{href,target:'_blank',rel:'noopener noreferrer',text:i.title}):i.title);
+  const title=el('div',{class:'t'},href?el('a',{href,target:'_blank',rel:'noopener noreferrer',text:i.title}):i.title,i.price?el('span',{class:'price',text:i.price}):el('span',{class:'price none',text:'No price'}));
   const meta=el('div',{class:'meta'},
     o.context==='home'?el('span',{class:'pill',text:'For '+nameOf(i.owner)}):null,
     i.secret?el('span',{class:'pill gold',text:'Surprise · added by '+(i.addedBy===S.me?'you':nameOf(i.addedBy))}):null,
     az?el('span',{class:'pill grey',text:'Amazon'}):null,
-    i.price?el('span',{text:i.price}):null,
     i.occasion&&i.occasion!=='any'?el('span',{class:'pill grey',text:OCC[i.occasion]}):null,
     !i.secret?el('span',{class:'stars',title:'Priority',text:'★'.repeat(i.priority||2)+'☆'.repeat(3-(i.priority||2))}):null,
     i.received?el('span',{class:'pill grey',text:'Received'}):null,
@@ -241,7 +242,7 @@ $('theme-btn').addEventListener('click',()=>{const cur=document.documentElement.
 applyTheme(document.documentElement.dataset.theme||'');
 
 /* ---------- boot ---------- */
-$('who-btn').addEventListener('click',async()=>{try{await api('logout','POST');}catch(e){}S.me=null;S.loaded=false;clearInterval(pollTimer);render();});
+$('who-btn').addEventListener('click',async()=>{try{await api('logout','POST');}catch(e){}S.me=null;S.loaded=false;S.amazon=null;S.itemFinder={id:null};S.finder.forKey='';clearInterval(pollTimer);render();});
 S.route=routeFromHash();render();
 (async()=>{try{await load();if(S.me)startPolling();}catch(e){}})();
 })();

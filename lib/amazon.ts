@@ -52,6 +52,13 @@ async function get(url: string): Promise<{ html: string; finalUrl: string }> {
   return { html, finalUrl: r.url || url };
 }
 
+/** Normalise a price-ish string to e.g. "$29.97" or "CDN$ 29.97"; empty when there is no amount in it. */
+function pickPrice(s: string | undefined): string {
+  const t = (s || '').replace(/\s+/g, ' ').trim();
+  const m = t.match(/((?:CDN|CA|US|AU|NZ|MX)?\$|£|€)\s?(\d[\d,]*(?:\.\d{2})?)/);
+  if (!m) return '';
+  return `${m[1]}${m[2]}`;
+}
 function num(s: string | undefined) { const m = (s || '').replace(/,/g, '').match(/\d+/); return m ? +m[0] : 0; }
 function prio(s: string) { const t = (s || '').toLowerCase(); if (/highest|must/.test(t)) return 3; if (/high/.test(t)) return 3; if (/lowest|low/.test(t)) return 1; return 2; }
 
@@ -70,9 +77,13 @@ export function parseWishlistPage(html: string, baseUrl: string): { items: Amazo
     if (href && !/^https?:/i.test(href)) href = origin + href;
     href = href.replace(/\?.*$/, '');
     const asin = (href.match(/\/dp\/([A-Z0-9]{10})/i) || el.attr('data-reposition-action-params')?.match(/ASIN:([A-Z0-9]{10})/i) || [])[1] || '';
-    let price = el.find(`#itemPrice_${id} .a-offscreen`).first().text().trim() || el.find(`#itemPrice_${id}`).first().text().replace(/\s+/g, ' ').trim();
-    if (!price) { const dp = el.attr('data-price'); if (dp && +dp > 0) price = '$' + (+dp).toFixed(2); }
-    if (/^-?1(\.0+)?$/.test(el.attr('data-price') || '') && !price) price = '';
+    let price = pickPrice(el.find(`#itemPrice_${id} .a-offscreen`).first().text())
+      || pickPrice(el.find(`[id^="itemPrice_${id}"] .a-offscreen, [id^="itemPrice_${id}"] .a-price .a-offscreen`).first().text())
+      || pickPrice(el.find(`#itemPrice_${id}`).first().text())
+      || (() => { const w = el.find(`[id^="itemPrice_${id}"] .a-price-whole`).first().text().replace(/[^\d]/g, ''); const f = el.find(`[id^="itemPrice_${id}"] .a-price-fraction`).first().text().replace(/[^\d]/g, ''); const sym = el.find(`[id^="itemPrice_${id}"] .a-price-symbol`).first().text().trim() || '$'; return w ? `${sym}${w}${f ? '.' + f : ''}` : ''; })()
+      || pickPrice(el.find('.a-price .a-offscreen').first().text())
+      || pickPrice(el.find('[data-a-color="price"], .a-color-price').first().text());
+    if (!price) { const dp = el.attr('data-price'); if (dp && isFinite(+dp) && +dp > 0) price = '$' + (+dp).toFixed(2); }
     const image = el.find(`#itemImage_${id} img, img[id^="itemImage"]`).first().attr('src') || '';
     const comment = el.find(`#itemComment_${id}`).first().text().replace(/\s+/g, ' ').trim();
     const priority = prio(el.find(`#itemPriority_${id}`).first().text() || el.find(`[id^="itemPriorityLabel_${id}"]`).first().text());
