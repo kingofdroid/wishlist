@@ -85,6 +85,18 @@ async function migrate(sql: Sql) {
     at bigint not null,
     primary key (event_id, by_key)
   )`;
+  // Pitching in on bigger gifts
+  await sql`create table if not exists pitches (
+    id text primary key,
+    item_id text not null references items(id) on delete cascade,
+    asked_by text not null,
+    asked_key text not null,
+    amount text not null default '',
+    note text not null default '',
+    status text not null default 'asked',
+    at bigint not null,
+    answered_at bigint
+  )`;
 }
 
 export function db(): Promise<Sql> {

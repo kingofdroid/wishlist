@@ -95,3 +95,6 @@ textarea.in{min-height:76px;resize:vertical}
 .plan .who{color:var(--muted);margin-top:4px;line-height:1.4}.count.xmas .plan .who{color:var(--on-accent);opacity:.75}
 .count.xmas .btn{background:rgba(255,255,255,.14);color:var(--on-accent);border-color:transparent}.count.xmas .btn.primary{background:var(--on-accent);color:var(--accent)}.count.xmas .btn.ghost{border-color:rgba(255,255,255,.3)}
 .prow{display:flex;justify-content:space-between;gap:10px;align-items:flex-start;padding:8px 0;border-bottom:1px solid var(--line-soft)}
+.pill.ok{background:var(--ok-soft);color:var(--ok)}
+.ask{display:flex;justify-content:space-between;align-items:center;gap:14px;flex-wrap:wrap;background:var(--accent);color:var(--on-accent);border-radius:8px;padding:14px 18px;margin:0 0 14px;font-size:14px}
+.ask .btn{background:rgba(255,255,255,.14);color:var(--on-accent);border-color:transparent}.ask .btn.primary{background:var(--on-accent);color:var(--accent)}.ask .btn.ghost{border-color:rgba(255,255,255,.3)}

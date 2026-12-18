@@ -17,6 +17,10 @@ export function canonicalProductUrl(input: string): string | null {
   let u: URL;
   try { u = new URL(/^https?:\/\//i.test(input) ? input : 'https://' + input); } catch { return null; }
   if (!/^https?:$/.test(u.protocol)) return null;
+  if (/(^|\.)facebook\.com$/i.test(u.hostname) || /(^|\.)fb\.com$/i.test(u.hostname)) {
+    const m = u.pathname.match(/\/marketplace\/item\/(\d+)/);
+    if (m) return `https://www.facebook.com/marketplace/item/${m[1]}/`;
+  }
   if (/(^|\.)amazon\.[a-z.]+$/i.test(u.hostname)) {
     const m = u.pathname.match(/\/(?:dp|gp\/product|gp\/aw\/d)\/([A-Z0-9]{10})/i);
     if (m) return `${u.origin}/dp/${m[1].toUpperCase()}`;
@@ -54,8 +58,20 @@ export function parseProductPage(html: string, finalUrl: string): Lookup {
     image = $('#landingImage').attr('data-old-hires') || $('#landingImage').attr('src') || $('#imgTagWrapperId img').attr('src') || $('#ebooksImgBlkFront').attr('src') || '';
     if (!image) { const dyn = $('#landingImage').attr('data-a-dynamic-image'); if (dyn) { try { image = Object.keys(JSON.parse(dyn))[0] || ''; } catch { /* ignore */ } } }
   }
-  title = title || clean(ld?.name) || meta('og:title') || meta('twitter:title') || clean($('title').text());
+  const isFacebook = /(^|\.)facebook\.com$/i.test(host);
+  const JUNK = /^(redirecting\.{0,3}|log ?in( or sign up)?( to facebook)?|facebook|marketplace|just a moment\.{0,3}|attention required!?|access denied|robot check|page not found|error|amazon(\.[a-z.]+)?|sorry!? something went wrong\.?)$/i;
+  const okTitle = (t: string) => (t && !JUNK.test(t.trim()) ? t : '');
+  title = okTitle(title) || okTitle(clean(ld?.name)) || okTitle(meta('og:title')) || okTitle(meta('twitter:title')) || okTitle(clean($('title').text()));
   title = title.replace(/\s*[|:-]\s*amazon(\.[a-z.]+)?\s*$/i, '').trim();
+  if (isFacebook) {
+    // og:title is usually "Marketplace - <listing title>" or "<title> | Facebook Marketplace"; a price often leads the og:description.
+    title = title.replace(/^marketplace\s*[-–|:]\s*/i, '').replace(/\s*[|–-]\s*facebook( marketplace)?\s*$/i, '').replace(/\s*[|–-]\s*marketplace\s*$/i, '').trim();
+    if (JUNK.test(title)) title = '';
+    const desc = meta('og:description') || meta('description');
+    price = price || pickPrice(title) || pickPrice(desc);
+    title = title.replace(/^((?:CA|US)?\$\s?[\d,]+(?:\.\d{2})?)\s*[-–·|]\s*/, '').trim();
+    if (!notes && desc) notes = desc.replace(/^((?:CA|US)?\$\s?[\d,]+(?:\.\d{2})?)\s*[-–·|]?\s*/, '').trim();
+  }
   if (!price) {
     const amt = ldOffer?.price ?? ldOffer?.lowPrice ?? ldOffer?.priceSpecification?.price;
     const cur = ldOffer?.priceCurrency || meta('product:price:currency') || meta('og:price:currency');
@@ -74,8 +90,9 @@ export function parseProductPage(html: string, finalUrl: string): Lookup {
 export class LookupBlocked extends Error {}
 
 async function fetchPage(url: string, mobile = false) {
+  const fb = /facebook\.com\//i.test(url);
   const r = await fetch(url, { redirect: 'follow', headers: {
-    'User-Agent': mobile ? 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_4 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.4 Mobile/15E148 Safari/604.1' : UA,
+    'User-Agent': fb ? (mobile ? 'Mozilla/5.0 (compatible; Discordbot/2.0; +https://discordapp.com)' : 'facebookexternalhit/1.1 (+http://www.facebook.com/externalhit_uatext.php)') : mobile ? 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_4 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.4 Mobile/15E148 Safari/604.1' : UA,
     'Accept': 'text/html,application/xhtml+xml', 'Accept-Language': 'en-CA,en;q=0.9' } });
   const html = await r.text();
   const blocked = r.status === 503 || /Robot Check|api-services-support@amazon\.com|automated access|Enter the characters you see below/i.test(html.slice(0, 30000));
@@ -86,15 +103,17 @@ export async function lookupProduct(input: string): Promise<Lookup> {
   const url = canonicalProductUrl(input);
   if (!url) throw new Error('That does not look like a web link.');
   const isAmazon = /(^|\.)amazon\.[a-z.]+\//i.test(url);
+  const isFacebook = /facebook\.com\/marketplace\//i.test(url);
   let last: { r: Response; html: string; blocked: boolean } | null = null;
-  const attempts = isAmazon ? [url, url.replace('/dp/', '/gp/aw/d/')] : [url];
+  const attempts = isAmazon ? [url, url.replace('/dp/', '/gp/aw/d/')] : isFacebook ? [url, url] : [url];
   for (let i = 0; i < attempts.length; i++) {
     try { last = await fetchPage(attempts[i], i === 1); } catch (e: any) { throw new Error('Could not reach that site: ' + (e?.message || e)); }
-    if (!last.blocked && last.r.ok) {
+    if (!last.blocked && last.r.ok && !/\/login|\/checkpoint/i.test(last.r.url || '')) {
       const out = parseProductPage(last.html, last.r.url || attempts[i]);
       if (out.title) return { ...out, url };
     }
   }
+  if (isFacebook) throw new Error('Facebook only shows Marketplace listings to people who are logged in, so nothing could be read from that link. Type the title and price in by hand.');
   if (last && !last.blocked && !last.r.ok) throw new Error(`The site answered ${last.r.status}.`);
   if (last?.blocked) throw new LookupBlocked('Amazon blocked the lookup this time.');
   throw new Error('Could not read a product title from that page.');

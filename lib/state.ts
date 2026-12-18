@@ -11,6 +11,7 @@ export type Item = {
 export type Reservation = { itemId: string; by: string; status: 'reserved' | 'bought'; at: number };
 export type Rsvp = { by: string; status: 'in' | 'out' | null; altDate: string | null; note: string; homeFrom: string | null; homeTo: string | null; at: number };
 export type EventPlan = { id: string; kind: 'christmas' | 'birthday'; person: string | null; label: string; occasionDate: string; defaultDate: string; date: string; movedBy: string | null; rsvps: Rsvp[] };
+export type Pitch = { id: string; itemId: string; askedBy: string; asked: string; amount: string; note: string; status: 'asked' | 'in' | 'declined'; at: number };
 export type Member = {
   key: string; name: string; birthday: string | null;
   amazon: null | { url: string | null; name: string; syncedAt: number | null; error: string | null };
@@ -35,12 +36,13 @@ export async function visibleState(me: Key) {
   const sql = await db();
   const occasions = upcomingOccasions();
   const ids = occasions.map((o) => o.id);
-  const [mrows, irows, rrows, erows, vrows] = await Promise.all([
+  const [mrows, irows, rrows, erows, vrows, prows] = await Promise.all([
     sql`select key, name, amazon_url, amazon_name, amazon_synced_at, amazon_error from members`,
     sql`select * from items where hidden = false order by created_at`,
     sql`select * from reservations`,
     sql`select * from events where id = any(${ids})`,
     sql`select * from rsvps where event_id = any(${ids})`,
+    sql`select * from pitches order by at`,
   ]);
   const evById = new Map(erows.map((e: any) => [e.id, e]));
   const events: EventPlan[] = occasions.map((o) => {
@@ -74,7 +76,11 @@ export async function visibleState(me: Key) {
   const reservations: Reservation[] = rrows
     .filter((r: any) => ownerOf.has(r.item_id) && ownerOf.get(r.item_id) !== me)
     .map((r: any) => ({ itemId: r.item_id, by: r.by_key, status: r.status, at: Number(r.at) }));
-  return { me, members, items, reservations, events };
+  // Pitch-in requests: never shown to the person the gift is for.
+  const pitches: Pitch[] = prows
+    .filter((p: any) => ownerOf.has(p.item_id) && ownerOf.get(p.item_id) !== me)
+    .map((p: any) => ({ id: p.id, itemId: p.item_id, askedBy: p.asked_by, asked: p.asked_key, amount: p.amount, note: p.note, status: p.status, at: Number(p.at) }));
+  return { me, members, items, reservations, events, pitches };
 }
 
 export async function getItem(id: string): Promise<Item | null> {

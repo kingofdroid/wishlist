@@ -4,7 +4,7 @@ const FAMILY=[{key:'amanda',name:'Amanda',birthday:'1966-02-27'},{key:'robin',na
 const MONTHS=['January','February','March','April','May','June','July','August','September','October','November','December'];
 const OCC={any:'Any occasion',birthday:'Birthday',christmas:'Christmas'};
 const POLL_MS=8000;
-const S={me:null,route:'home',members:{},items:{},res:{},events:[],loaded:false,offline:false,
+const S={me:null,route:'home',members:{},items:{},res:{},events:[],pitches:[],loaded:false,offline:false,
   draft:{title:'',url:'',price:'',notes:'',occasion:'any',priority:'2',image:''},
   finder:{forKey:'',brief:'',budget:'',ship:'Canada',occasion:'any',results:null,busy:false,err:''},
   surprise:null,loginErr:'',loginBusy:false,itemFinder:{id:null}};
@@ -22,7 +22,7 @@ async function api(path,method,data){let r;
   if(!r.ok)throw new Error(j.error||('Request failed ('+r.status+')'));
   return j;}
 let lastState='';
-async function load(){try{const st=await api('state');const sig=JSON.stringify([st.me,st.members,st.items,st.reservations,st.events]);if(sig===lastState&&S.loaded){S.offline=false;return;}lastState=sig;S.me=st.me;S.members={};st.members.forEach(m=>{S.members[m.key]=m;});S.items={};st.items.forEach(i=>{S.items[i.id]=i;});S.res={};st.reservations.forEach(r=>{S.res[r.itemId]=r;});S.events=st.events||[];S.loaded=true;S.offline=false;render();}
+async function load(){try{const st=await api('state');const sig=JSON.stringify([st.me,st.members,st.items,st.reservations,st.events,st.pitches]);if(sig===lastState&&S.loaded){S.offline=false;return;}lastState=sig;S.me=st.me;S.members={};st.members.forEach(m=>{S.members[m.key]=m;});S.items={};st.items.forEach(i=>{S.items[i.id]=i;});S.res={};st.reservations.forEach(r=>{S.res[r.itemId]=r;});S.events=st.events||[];S.pitches=st.pitches||[];S.loaded=true;S.offline=false;render();}
   catch(e){if(S.me){S.offline=true;renderBanner();}}}
 async function w(fn,okMsg){try{await fn();if(okMsg)toast(okMsg);await load();return true;}catch(e){toast(e.message,true);return false;}}
 let pollTimer=null;function startPolling(){clearInterval(pollTimer);pollTimer=setInterval(()=>{if(document.visibilityState==='visible'&&S.me&&!$('modal').firstChild)load();},POLL_MS);}
@@ -96,6 +96,7 @@ function planLine(ev){if(!ev)return'';const ins=ev.rsvps.filter(r=>r.status==='i
   const bits=[];if(ins.length)bits.push('In: '+ins.join(', '));if(outs.length)bits.push("Can't: "+outs.map(r=>nameOf(r.by)+(r.altDate?' (suggests '+fmtShort(r.altDate)+')':'')).join(', '));if(waiting.length)bits.push('No answer yet: '+waiting.join(', '));
   return bits.join(' · ');}
 function renderHome(main){
+  pitchBanners().forEach(b=>main.append(b));
   const xmas=nextOccurrence(12,25),xd=daysUntil(xmas);
   const counts=[{key:'christmas',label:'Christmas',days:xd,sub:fmtDate(xmas),xmas:true}];
   FAMILY.forEach(f=>{const b=parseBday((S.members[f.key]||{}).birthday);if(!b){counts.push({key:f.key,label:f.name+"'s birthday",days:null,sub:'Birthday not set'});return;}
@@ -121,6 +122,28 @@ function renderHome(main){
     mine.length?el('div',{class:'list'},mine.map(({r,it})=>itemRow(it,{res:r,context:'home'}))):el('div',{class:'empty',text:'Reserve something from a list and it shows up here.'})));
 }
 
+
+
+/* ---------- pitching in ---------- */
+function priceNum(p){const m=String(p||'').replace(/,/g,'').match(/\d+(?:\.\d+)?/);return m?+m[0]:0;}
+function pitchesFor(id){return S.pitches.filter(p=>p.itemId===id);}
+const askPitch=(itemId,to,amount,note)=>w(()=>api('pitches','POST',{action:'ask',itemId,to,amount,note}));
+const respondPitch=(pitchId,status)=>w(()=>api('pitches','POST',{action:'respond',pitchId,status}),status==='in'?'You’re pitching in.':'Declined.');
+const cancelPitch=pitchId=>w(()=>api('pitches','POST',{action:'cancel',pitchId}));
+function pitchModal(i){const ps=pitchesFor(i.id);const d={to:new Set(),amount:'',note:''};
+  const people=FAMILY.filter(f=>f.key!==i.owner&&f.key!==S.me);
+  const boxes=el('div',{class:'people'},people.map(f=>{const prev=ps.find(p=>p.asked===f.key);const taken=prev&&prev.status!=='declined';
+    const b=el('button',{class:'btn'+(taken?' ghost':''),type:'button',disabled:taken,onclick:()=>{if(d.to.has(f.key))d.to.delete(f.key);else d.to.add(f.key);b.classList.toggle('primary',d.to.has(f.key));}},f.name+(taken?(prev.status==='in'?' · already in':' · already asked'):''));return b;}));
+  const amount=el('input',{class:'in',id:'pi-amount',placeholder:'e.g. $100 each, or a third',oninput:e=>{d.amount=e.target.value;}});
+  const note=el('input',{class:'in',id:'pi-note',placeholder:'Optional: why, or who is buying it',oninput:e=>{d.note=e.target.value;}});
+  $('modal').replaceChildren(el('div',{class:'modal'},el('div',{class:'card',style:'max-width:520px'},el('h3',{text:'Ask to pitch in on “'+i.title+'”'}),
+    el('p',{class:'muted',style:'margin:4px 0 12px;font-size:14px',text:(i.price?i.price+' · ':'')+'for '+nameOf(i.owner)+'. They will never see this.'}),
+    el('div',{class:'fl',style:'display:block;margin-bottom:6px'},'Who to ask'),boxes,
+    el('div',{class:'f',style:'margin-top:12px'},el('label',{class:'fl'},'How much',amount),el('label',{class:'fl'},'Note',note)),
+    el('div',{class:'row',style:'margin-top:14px'},el('button',{class:'btn primary',type:'button',onclick:async()=>{if(!d.to.size)return toast('Pick at least one person.',true);closeModal();if(await askPitch(i.id,[...d.to],d.amount,d.note))toast('Asked '+[...d.to].map(nameOf).join(', ')+'.');}},'Send the ask'),el('button',{class:'btn',type:'button',onclick:closeModal},'Cancel')))));}
+function pitchBanners(){const mine=S.pitches.filter(p=>p.asked===S.me&&p.status==='asked'&&S.items[p.itemId]);
+  return mine.map(p=>{const it=S.items[p.itemId];return el('div',{class:'ask'},el('div',{},el('strong',{text:nameOf(p.askedBy)+' asked you to pitch in'}),' on ',el('strong',{text:it.title}),' for '+nameOf(it.owner)+(it.price?' ('+it.price+')':'')+(p.amount?' · '+p.amount:'')+(p.note?' · “'+p.note+'”':'')),
+    el('div',{class:'row'},el('button',{class:'btn small primary',type:'button',onclick:()=>respondPitch(p.id,'in')},'I’ll pitch in'),el('button',{class:'btn small',type:'button',onclick:()=>respondPitch(p.id,'declined')},'Not this time'),el('a',{class:'btn small ghost',href:'#list-'+it.owner},'See the gift')));});}
 
 /* ---------- celebration planning ---------- */
 const rsvp=(ev,data)=>w(()=>api('events','POST',{action:'rsvp',eventId:ev.id,...data}));
@@ -234,6 +257,9 @@ function itemRow(i,o){const mine=i.owner===S.me;const r=mine?null:o.res;const hr
     bought?el('span',{class:'pill berry',text:'Bought on Amazon'}):null,
     r?el('span',{class:'pill berry',text:(r.status==='bought'?'Bought':'Reserved')+' by '+(r.by===S.me?'you':nameOf(r.by))}):null,
     i.removedAt?el('span',{class:'pill gold',text:'No longer on their Amazon list'}):null);
+  if(!mine){const ps=pitchesFor(i.id);const ins=ps.filter(p=>p.status==='in'),asked=ps.filter(p=>p.status==='asked');
+    if(ins.length)meta.append(el('span',{class:'pill ok',text:'Pitching in: '+ins.map(p=>p.asked===S.me?'you':nameOf(p.asked)).join(', ')}));
+    if(asked.length)meta.append(el('span',{class:'pill grey',text:'Asked: '+asked.map(p=>p.asked===S.me?'you':nameOf(p.asked)).join(', ')}));}
   const acts=el('div',{class:'acts'});
   if(mine&&!i.received){acts.append(el('button',{class:'btn small',type:'button',onclick:()=>editItem(i)},'Edit'),el('button',{class:'btn small',type:'button',onclick:()=>patchItem(i.id,{received:true})},'Got it ✓'),el('button',{class:'btn small danger',type:'button',title:az?'Hides it here; it will not come back on the next Amazon refresh':'',onclick:()=>confirmDelete(i)},az?'Hide':'Remove'));}
   else if(mine&&i.received){acts.append(el('button',{class:'btn small',type:'button',onclick:()=>patchItem(i.id,{received:false})},'Put back'),el('button',{class:'btn small danger',type:'button',onclick:()=>confirmDelete(i)},az?'Hide':'Remove'));}
@@ -244,6 +270,7 @@ function itemRow(i,o){const mine=i.owner===S.me;const r=mine?null:o.res;const hr
   }
   const open=S.itemFinder&&S.itemFinder.id===i.id,mode=open?S.itemFinder.mode:'';
   if(href&&!i.received)acts.prepend(el('a',{class:'btn small primary',href,target:'_blank',rel:'noopener noreferrer',title:'Opens the link in a new tab'},mine?'Open':'Buy'));
+  if(!mine&&!i.received&&priceNum(i.price)>=100&&FAMILY.some(f=>f.key!==i.owner&&f.key!==S.me))acts.append(el('button',{class:'btn small',type:'button',title:'Ask family members to split the cost',onclick:()=>pitchModal(i)},'Ask to pitch in'));
   if(o.context==='list'&&!i.received&&!i.removedAt){const tog=m=>()=>{if(open&&mode===m){S.itemFinder={id:null};render();}else runItemFinder(i,m);};
     acts.append(el('button',{class:'btn small'+(mode==='where'?' primary':''),type:'button',title:'Where to buy this exact item, lowest price first',onclick:tog('where')},'Find this product'),
       el('button',{class:'btn small'+(mode==='similar'?' primary':''),type:'button',title:'Alternatives, add-ons and upgrades for this item',onclick:tog('similar')},'Find similar'));}

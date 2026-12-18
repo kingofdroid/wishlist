@@ -31,3 +31,20 @@ assert.equal(canonicalProductUrl('https://www.amazon.ca/Shoei-RF-1400/dp/B08XYZ1
 assert.equal(canonicalProductUrl('fjallraven.com/kanken'), 'https://fjallraven.com/kanken');
 assert.equal(canonicalProductUrl('not a link'), null);
 console.log('lookup tests passed');
+
+// Facebook Marketplace preview tags
+const fb = `<html><head><title>Facebook</title>
+<meta property="og:title" content="Marketplace - Apple Mac Mini M2 16GB">
+<meta property="og:description" content="CA$650 · Barely used, box included. Pick up in Calgary NW.">
+<meta property="og:image" content="https://scontent.xx.fbcdn.net/v/t45/mac.jpg">
+</head><body>Log in</body></html>`;
+const c = parseProductPage(fb, 'https://www.facebook.com/marketplace/item/123456789/');
+assert.equal(c.title, 'Apple Mac Mini M2 16GB');
+assert.equal(c.price, 'CA$650');
+assert.equal(c.notes, 'Barely used, box included. Pick up in Calgary NW.');
+assert.ok(c.image.startsWith('https://scontent'));
+assert.equal(canonicalProductUrl('https://www.facebook.com/marketplace/item/123456789/?ref=search&referral_code=null'), 'https://www.facebook.com/marketplace/item/123456789/');
+console.log('facebook tests passed');
+const junk = parseProductPage('<html><head><title>Redirecting...</title></head><body></body></html>', 'https://www.facebook.com/marketplace/item/1/');
+assert.equal(junk.title, '', 'redirect page yields no title');
+console.log('junk-title test passed');
