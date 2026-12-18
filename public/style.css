@@ -38,7 +38,9 @@ nav.tabs a .dot{display:inline-block;width:6px;height:6px;border-radius:50%;back
 .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:14px}
 .card{background:var(--surface);border-radius:8px;padding:22px}
 .card h2{font-size:17px;font-weight:600;margin-bottom:14px}.card h3{font-size:15px;font-weight:600}
-.count{display:flex;flex-direction:column;gap:4px;min-height:132px;justify-content:flex-end}
+.count{display:flex;flex-direction:column;gap:4px;justify-content:flex-start}
+.count .lbl{min-height:2.6em}
+.grid.plans{grid-template-columns:repeat(auto-fill,minmax(300px,1fr))}
 .count .n{font-size:48px;font-weight:500;line-height:1;letter-spacing:-.03em;font-variant-numeric:tabular-nums}
 .count .n.soon{color:var(--blue)}.count .lbl{font-weight:600;font-size:13px;margin-top:6px}.count .sub{color:var(--muted);font-size:12px}
 .count.xmas{background:var(--accent);color:var(--on-accent)}.count.xmas .sub{color:var(--on-accent);opacity:.7}.count.xmas .n.soon{color:var(--on-accent)}
@@ -87,3 +89,9 @@ textarea.in{min-height:76px;resize:vertical}
 .price{font-weight:600;font-size:15px;white-space:nowrap;font-variant-numeric:tabular-nums}
 .price.none{font-weight:400;font-size:12px;color:var(--muted)}
 .banner.ok{border-left-color:var(--ok);background:var(--ok-soft);color:var(--ink)}
+.plan{border-top:1px solid var(--line-soft);margin-top:12px;padding-top:12px;font-size:13px}
+.count.xmas .plan{border-top-color:rgba(255,255,255,.18)}
+.plan .when{font-weight:600}.plan .when .k{font-weight:400;opacity:.7;text-transform:uppercase;font-size:10px;letter-spacing:.08em;margin-right:4px}
+.plan .who{color:var(--muted);margin-top:4px;line-height:1.4}.count.xmas .plan .who{color:var(--on-accent);opacity:.75}
+.count.xmas .btn{background:rgba(255,255,255,.14);color:var(--on-accent);border-color:transparent}.count.xmas .btn.primary{background:var(--on-accent);color:var(--accent)}.count.xmas .btn.ghost{border-color:rgba(255,255,255,.3)}
+.prow{display:flex;justify-content:space-between;gap:10px;align-items:flex-start;padding:8px 0;border-bottom:1px solid var(--line-soft)}

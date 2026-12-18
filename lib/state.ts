@@ -1,5 +1,6 @@
 import { db } from './db.js';
 import { FAMILY, type Key } from './family.js';
+import { upcomingOccasions } from './events.js';
 
 export type Item = {
   id: string; owner: string; title: string; url: string; price: string; notes: string;
@@ -8,6 +9,8 @@ export type Item = {
   source: 'manual' | 'amazon'; image: string; extPurchased: boolean; removedAt: number | null; hidden: boolean;
 };
 export type Reservation = { itemId: string; by: string; status: 'reserved' | 'bought'; at: number };
+export type Rsvp = { by: string; status: 'in' | 'out' | null; altDate: string | null; note: string; homeFrom: string | null; homeTo: string | null; at: number };
+export type EventPlan = { id: string; kind: 'christmas' | 'birthday'; person: string | null; label: string; occasionDate: string; defaultDate: string; date: string; movedBy: string | null; rsvps: Rsvp[] };
 export type Member = {
   key: string; name: string; birthday: string | null;
   amazon: null | { url: string | null; name: string; syncedAt: number | null; error: string | null };
@@ -30,11 +33,25 @@ const toItem = (r: any): Item => ({
  */
 export async function visibleState(me: Key) {
   const sql = await db();
-  const [mrows, irows, rrows] = await Promise.all([
+  const occasions = upcomingOccasions();
+  const ids = occasions.map((o) => o.id);
+  const [mrows, irows, rrows, erows, vrows] = await Promise.all([
     sql`select key, name, amazon_url, amazon_name, amazon_synced_at, amazon_error from members`,
     sql`select * from items where hidden = false order by created_at`,
     sql`select * from reservations`,
+    sql`select * from events where id = any(${ids})`,
+    sql`select * from rsvps where event_id = any(${ids})`,
   ]);
+  const evById = new Map(erows.map((e: any) => [e.id, e]));
+  const events: EventPlan[] = occasions.map((o) => {
+    const e: any = evById.get(o.id);
+    return {
+      ...o,
+      date: e?.date || o.defaultDate,
+      movedBy: e?.date && e.date !== o.defaultDate ? e.set_by || null : null,
+      rsvps: vrows.filter((r: any) => r.event_id === o.id).map((r: any) => ({ by: r.by_key, status: r.status || null, altDate: r.alt_date || null, note: r.note || '', homeFrom: r.home_from || null, homeTo: r.home_to || null, at: Number(r.at) })),
+    };
+  });
   const byKey = new Map(mrows.map((m: any) => [m.key, m]));
   const members: Member[] = FAMILY.map((f) => {
     const m: any = byKey.get(f.key);
@@ -57,7 +74,7 @@ export async function visibleState(me: Key) {
   const reservations: Reservation[] = rrows
     .filter((r: any) => ownerOf.has(r.item_id) && ownerOf.get(r.item_id) !== me)
     .map((r: any) => ({ itemId: r.item_id, by: r.by_key, status: r.status, at: Number(r.at) }));
-  return { me, members, items, reservations };
+  return { me, members, items, reservations, events };
 }
 
 export async function getItem(id: string): Promise<Item | null> {

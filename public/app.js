@@ -4,7 +4,7 @@ const FAMILY=[{key:'amanda',name:'Amanda',birthday:'1966-02-27'},{key:'robin',na
 const MONTHS=['January','February','March','April','May','June','July','August','September','October','November','December'];
 const OCC={any:'Any occasion',birthday:'Birthday',christmas:'Christmas'};
 const POLL_MS=8000;
-const S={me:null,route:'home',members:{},items:{},res:{},loaded:false,offline:false,
+const S={me:null,route:'home',members:{},items:{},res:{},events:[],loaded:false,offline:false,
   draft:{title:'',url:'',price:'',notes:'',occasion:'any',priority:'2',image:''},
   finder:{forKey:'',brief:'',budget:'',ship:'Canada',occasion:'any',results:null,busy:false,err:''},
   surprise:null,loginErr:'',loginBusy:false,itemFinder:{id:null}};
@@ -22,7 +22,7 @@ async function api(path,method,data){let r;
   if(!r.ok)throw new Error(j.error||('Request failed ('+r.status+')'));
   return j;}
 let lastState='';
-async function load(){try{const st=await api('state');const sig=JSON.stringify([st.me,st.members,st.items,st.reservations]);if(sig===lastState&&S.loaded){S.offline=false;return;}lastState=sig;S.me=st.me;S.members={};st.members.forEach(m=>{S.members[m.key]=m;});S.items={};st.items.forEach(i=>{S.items[i.id]=i;});S.res={};st.reservations.forEach(r=>{S.res[r.itemId]=r;});S.loaded=true;S.offline=false;render();}
+async function load(){try{const st=await api('state');const sig=JSON.stringify([st.me,st.members,st.items,st.reservations,st.events]);if(sig===lastState&&S.loaded){S.offline=false;return;}lastState=sig;S.me=st.me;S.members={};st.members.forEach(m=>{S.members[m.key]=m;});S.items={};st.items.forEach(i=>{S.items[i.id]=i;});S.res={};st.reservations.forEach(r=>{S.res[r.itemId]=r;});S.events=st.events||[];S.loaded=true;S.offline=false;render();}
   catch(e){if(S.me){S.offline=true;renderBanner();}}}
 async function w(fn,okMsg){try{await fn();if(okMsg)toast(okMsg);await load();return true;}catch(e){toast(e.message,true);return false;}}
 let pollTimer=null;function startPolling(){clearInterval(pollTimer);pollTimer=setInterval(()=>{if(document.visibilityState==='visible'&&S.me&&!$('modal').firstChild)load();},POLL_MS);}
@@ -86,20 +86,68 @@ function loginScreen(){let who=localStorage.getItem('fw:me')||'';let pw='';
   var btn;}
 
 /* ---------- home ---------- */
+const fromIso=s=>{const [y,m,d]=s.split('-').map(Number);return new Date(y,m-1,d);};
+const fmtShort=s=>fromIso(s).toLocaleDateString(undefined,{weekday:'short',month:'short',day:'numeric'});
+const fmtLong=s=>fromIso(s).toLocaleDateString(undefined,{weekday:'long',month:'long',day:'numeric'});
+function evFor(key){return S.events.find(e=>e.kind==='christmas'&&key==='christmas'||e.kind==='birthday'&&e.person===key);}
+function rsvpOf(ev,key){return (ev&&ev.rsvps||[]).find(r=>r.by===key)||null;}
+function planLine(ev){if(!ev)return'';const ins=ev.rsvps.filter(r=>r.status==='in').map(r=>nameOf(r.by)),outs=ev.rsvps.filter(r=>r.status==='out');
+  const answered=new Set(ev.rsvps.filter(r=>r.status).map(r=>r.by));const waiting=FAMILY.filter(f=>!answered.has(f.key)).map(f=>f.name);
+  const bits=[];if(ins.length)bits.push('In: '+ins.join(', '));if(outs.length)bits.push("Can't: "+outs.map(r=>nameOf(r.by)+(r.altDate?' (suggests '+fmtShort(r.altDate)+')':'')).join(', '));if(waiting.length)bits.push('No answer yet: '+waiting.join(', '));
+  return bits.join(' · ');}
 function renderHome(main){
   const xmas=nextOccurrence(12,25),xd=daysUntil(xmas);
   const counts=[{key:'christmas',label:'Christmas',days:xd,sub:fmtDate(xmas),xmas:true}];
   FAMILY.forEach(f=>{const b=parseBday((S.members[f.key]||{}).birthday);if(!b){counts.push({key:f.key,label:f.name+"'s birthday",days:null,sub:'Birthday not set'});return;}
     const d=nextOccurrence(b.month,b.day);const age=b.year?(d.getFullYear()-b.year):null;counts.push({key:f.key,label:f.name+"'s birthday",days:daysUntil(d),sub:fmtDate(d)+(age?' · turns '+age:'')});});
   counts.sort((a,b)=>(a.days==null)-(b.days==null)||a.days-b.days);
-  main.append(el('section',{class:'section'},el('h2',{},'Coming up'),el('div',{class:'grid'},counts.map(c=>el('div',{class:'card count'+(c.xmas?' xmas':'')},
-    el('div',{class:'n'+(c.days!=null&&c.days<=14?' soon':''),text:c.days==null?'?':c.days===0?'Today':c.days}),el('div',{class:'lbl',text:c.label+(c.days!=null&&c.days>0?(c.days===1?' in 1 day':' in '+c.days+' days'):'')}),el('div',{class:'sub',text:c.sub}))))));
+  main.append(el('section',{class:'section'},el('h2',{},'Coming up',el('span',{class:'sub',text:'Tap a plan to say if you can make it or suggest another day'})),el('div',{class:'grid plans'},counts.map(c=>{const ev=evFor(c.key);const mine=rsvpOf(ev,S.me);const xm=c.xmas;
+    const when=ev?(ev.date===ev.occasionDate?(xm?'Christmas Day':'On the day'):fmtShort(ev.date)+(ev.movedBy?' · moved by '+nameOf(ev.movedBy):' · nearest Sunday')):'';
+    return el('div',{class:'card count'+(xm?' xmas':'')},
+      el('div',{class:'n'+(c.days!=null&&c.days<=14?' soon':''),text:c.days==null?'?':c.days===0?'Today':c.days}),
+      el('div',{class:'lbl',text:c.label+(c.days!=null&&c.days>0?(c.days===1?' in 1 day':' in '+c.days+' days'):'')}),
+      el('div',{class:'sub',text:c.sub}),
+      ev?el('div',{class:'plan'},el('div',{class:'when'},el('span',{class:'k',text:'Celebrating'}),' ',when),
+        el('div',{class:'who',text:planLine(ev)||'Nobody has answered yet.'}),
+        xm&&mine&&mine.homeFrom?el('div',{class:'who',text:'You are home '+fmtShort(mine.homeFrom)+(mine.homeTo?' to '+fmtShort(mine.homeTo):' onwards')}):null,
+        el('div',{class:'row',style:'margin-top:10px'},
+          el('button',{class:'btn small'+(mine&&mine.status==='in'?' primary':''),type:'button',onclick:()=>xm?planModal(ev,'in'):quickRsvp(ev,'in')},mine&&mine.status==='in'?'You’re in ✓':'I’m in'),
+          el('button',{class:'btn small'+(mine&&mine.status==='out'?' primary':''),type:'button',onclick:()=>planModal(ev,'out')},mine&&mine.status==='out'?'Can’t make it ✓':'Can’t make it'),
+          el('button',{class:'btn small ghost',type:'button',onclick:()=>planModal(ev)},'Details'))):null);}))));
   main.append(el('section',{class:'section'},el('h2',{},'Lists',el('span',{class:'sub',text:'Counts of gifts nobody has claimed yet'})),el('div',{class:'grid'},FAMILY.map(f=>{const mine=f.key===S.me;const items=itemsFor(f.key).filter(i=>!i.received);const open=mine?null:openCount(f.key);
     return el('a',{href:'#list-'+f.key,class:'card',style:'text-decoration:none;color:inherit'},el('h3',{text:mine?'My list':f.name+"'s list"}),el('div',{class:'muted',style:'font-size:14px',text:mine?(items.length+' item'+(items.length===1?'':'s')+' on your list'):(items.length?open+' of '+items.length+' still unclaimed':'Nothing on it yet')}));}))));
   const mine=Object.values(S.res).filter(r=>r.by===S.me&&S.items[r.itemId]).map(r=>({r,it:S.items[r.itemId]})).sort((a,b)=>a.it.owner.localeCompare(b.it.owner)||(a.r.at-b.r.at));
   main.append(el('section',{class:'section'},el('h2',{},'Gifts you are giving',el('span',{class:'sub',text:'Only you can see this'})),
     mine.length?el('div',{class:'list'},mine.map(({r,it})=>itemRow(it,{res:r,context:'home'}))):el('div',{class:'empty',text:'Reserve something from a list and it shows up here.'})));
 }
+
+
+/* ---------- celebration planning ---------- */
+const rsvp=(ev,data)=>w(()=>api('events','POST',{action:'rsvp',eventId:ev.id,...data}));
+const moveEvent=(ev,date)=>w(()=>api('events','POST',{action:'move',eventId:ev.id,date}),'Moved to '+fmtShort(date)+'.');
+async function quickRsvp(ev,status){const cur=rsvpOf(ev,S.me)||{};if(await rsvp(ev,{status,altDate:status==='in'?null:cur.altDate,note:cur.note||'',homeFrom:cur.homeFrom,homeTo:cur.homeTo}))toast(status==='in'?'You’re in.':'Noted.');}
+function planModal(ev,preset){const xm=ev.kind==='christmas';const cur=rsvpOf(ev,S.me)||{};const d={status:preset||cur.status||null,altDate:cur.altDate||'',note:cur.note||'',homeFrom:cur.homeFrom||'',homeTo:cur.homeTo||''};
+  const dateIn=(id,k)=>{const i=el('input',{class:'in',id,type:'date',oninput:e=>{d[k]=e.target.value;}});i.value=d[k];return i;};
+  const noteIn=el('input',{class:'in',id:'pl-note',placeholder:xm?'Anything to add (flights, who you are bringing…)':'Anything to add',oninput:e=>{d.note=e.target.value;}});noteIn.value=d.note;
+  const altWrap=el('div',{class:'f full',hidden:d.status!=='out'},el('label',{class:'fl'},'A day that works for you',dateIn('pl-alt','altDate')),el('label',{class:'fl'},'Note',noteIn));
+  const setStatus=(st)=>{d.status=st;inBtn.classList.toggle('primary',st==='in');outBtn.classList.toggle('primary',st==='out');altWrap.hidden=st!=='out';};
+  const inBtn=el('button',{class:'btn'+(d.status==='in'?' primary':''),type:'button',onclick:()=>setStatus('in')},'I’m in');
+  const outBtn=el('button',{class:'btn'+(d.status==='out'?' primary':''),type:'button',onclick:()=>setStatus('out')},'Can’t make it');
+  const moveIn=el('input',{class:'in',id:'pl-move',type:'date',value:ev.date,style:'width:auto'});
+  const people=el('div',{class:'list',style:'margin-top:8px'},FAMILY.map(f=>{const r=rsvpOf(ev,f.key);
+    return el('div',{class:'prow'},el('div',{},el('strong',{text:f.name+(f.key===S.me?' (you)':'')}),el('div',{class:'muted',style:'font-size:13px',text:!r||!r.status?'No answer yet':r.status==='in'?'In':"Can't make it"+(r.altDate?' · suggests '+fmtLong(r.altDate):'')}),
+        r&&r.note?el('div',{class:'muted',style:'font-size:13px',text:'“'+r.note+'”'}):null,
+        xm&&r&&r.homeFrom?el('div',{style:'font-size:13px',text:'Home '+fmtShort(r.homeFrom)+(r.homeTo?' to '+fmtShort(r.homeTo):' onwards')+homeLen(r)}):null),
+      r&&r.altDate&&r.altDate!==ev.date?el('button',{class:'btn small',type:'button',onclick:async()=>{closeModal();await moveEvent(ev,r.altDate);}},'Use '+fmtShort(r.altDate)):null);}));
+  $('modal').replaceChildren(el('div',{class:'modal'},el('div',{class:'card',style:'max-width:560px'},
+    el('h3',{text:ev.label+' · '+fmtLong(ev.occasionDate)}),
+    el('p',{class:'muted',style:'margin:4px 0 14px;font-size:14px',text:xm?'Christmas is always celebrated on Christmas Day. Say if you are in, and when you will be home.':'Celebrating '+fmtLong(ev.date)+(ev.date===ev.defaultDate&&ev.date!==ev.occasionDate?' (the nearest Sunday).':ev.movedBy?' (moved by '+nameOf(ev.movedBy)+').':'.')}),
+    el('div',{class:'row'},inBtn,outBtn),altWrap,
+    xm?el('div',{class:'f full',style:'margin-top:12px'},el('label',{class:'fl'},'Home full-time from',dateIn('pl-from','homeFrom')),el('label',{class:'fl'},'Until',dateIn('pl-to','homeTo')),d.status==='out'?null:el('label',{class:'fl full'},'Note',noteIn)):null,
+    el('div',{class:'row',style:'margin-top:12px'},el('button',{class:'btn primary',type:'button',onclick:async()=>{if(!d.status)return toast('Pick I’m in or Can’t make it first.',true);closeModal();if(await rsvp(ev,{status:d.status,altDate:d.status==='out'?(d.altDate||null):null,note:d.note,homeFrom:d.homeFrom||null,homeTo:d.homeTo||null}))toast('Saved.');}},'Save my answer'),el('button',{class:'btn',type:'button',onclick:closeModal},'Close')),
+    el('h3',{style:'margin-top:20px',text:'Everyone'}),people,
+    xm?null:el('div',{style:'margin-top:16px'},el('div',{class:'fl',style:'display:block;margin-bottom:6px'},'Move the celebration'),el('div',{class:'row'},moveIn,el('button',{class:'btn small',type:'button',onclick:async()=>{if(!moveIn.value)return;closeModal();await moveEvent(ev,moveIn.value);}},'Move'),ev.date!==ev.defaultDate?el('button',{class:'btn small ghost',type:'button',onclick:async()=>{closeModal();await moveEvent(ev,ev.defaultDate);}},'Back to '+fmtShort(ev.defaultDate)):null)))));}
+function homeLen(r){if(!r.homeFrom||!r.homeTo)return'';const n=Math.round((fromIso(r.homeTo)-fromIso(r.homeFrom))/86400000)+1;return' ('+n+' day'+(n===1?'':'s')+')';}
 
 /* ---------- list page ---------- */
 function renderList(main,key){const mine=key===S.me;const m=S.members[key]||{};

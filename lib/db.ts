@@ -67,6 +67,24 @@ async function migrate(sql: Sql) {
   await sql`alter table items add column if not exists removed_at bigint`;
   await sql`alter table items add column if not exists hidden boolean not null default false`;
   await sql`create index if not exists items_owner_ext on items(owner, ext_id)`;
+  // Celebration planning
+  await sql`create table if not exists events (
+    id text primary key,
+    date text not null,
+    set_by text,
+    updated_at bigint
+  )`;
+  await sql`create table if not exists rsvps (
+    event_id text not null,
+    by_key text not null,
+    status text,
+    alt_date text,
+    note text not null default '',
+    home_from text,
+    home_to text,
+    at bigint not null,
+    primary key (event_id, by_key)
+  )`;
 }
 
 export function db(): Promise<Sql> {
