@@ -21,7 +21,8 @@ async function api(path,method,data){let r;
   if(r.status===401){S.me=null;S.loaded=false;render();throw new Error(j.error||'Sign in first');}
   if(!r.ok)throw new Error(j.error||('Request failed ('+r.status+')'));
   return j;}
-async function load(){try{const st=await api('state');S.me=st.me;S.members={};st.members.forEach(m=>{S.members[m.key]=m;});S.items={};st.items.forEach(i=>{S.items[i.id]=i;});S.res={};st.reservations.forEach(r=>{S.res[r.itemId]=r;});S.loaded=true;S.offline=false;render();}
+let lastState='';
+async function load(){try{const st=await api('state');const sig=JSON.stringify([st.me,st.members,st.items,st.reservations]);if(sig===lastState&&S.loaded){S.offline=false;return;}lastState=sig;S.me=st.me;S.members={};st.members.forEach(m=>{S.members[m.key]=m;});S.items={};st.items.forEach(i=>{S.items[i.id]=i;});S.res={};st.reservations.forEach(r=>{S.res[r.itemId]=r;});S.loaded=true;S.offline=false;render();}
   catch(e){if(S.me){S.offline=true;renderBanner();}}}
 async function w(fn,okMsg){try{await fn();if(okMsg)toast(okMsg);await load();return true;}catch(e){toast(e.message,true);return false;}}
 let pollTimer=null;function startPolling(){clearInterval(pollTimer);pollTimer=setInterval(()=>{if(document.visibilityState==='visible'&&S.me&&!$('modal').firstChild)load();},POLL_MS);}
@@ -79,7 +80,7 @@ function loginScreen(){let who=localStorage.getItem('fw:me')||'';let pw='';
   const people=el('div',{class:'people'},FAMILY.map(f=>el('button',{class:'btn'+(who===f.key?' primary':''),type:'button',onclick:()=>{who=f.key;people.querySelectorAll('button').forEach(b=>b.classList.toggle('primary',b.dataset.k===f.key));},'data-k':f.key},f.name)));
   return el('div',{class:'login'},el('div',{class:'card'},el('h2',{text:'Who are you?'}),el('p',{class:'muted',style:'margin:0 0 8px;font-size:14px',text:'Pick your name and type the family password. Your own list hides what others plan for you, so pick honestly.'}),
     people,el('form',{style:'margin-top:14px;display:grid;gap:10px',onsubmit:async e=>{e.preventDefault();if(!who)return toast('Pick your name first.',true);if(!pw)return toast('Type the family password.',true);
-      S.loginBusy=true;btn.disabled=true;try{await api('login','POST',{password:pw,me:who});localStorage.setItem('fw:me',who);S.loginErr='';S.me=who;S.amazon=null;S.itemFinder={id:null};S.finder.forKey='';render();await load();startPolling();}
+      S.loginBusy=true;btn.disabled=true;try{await api('login','POST',{password:pw,me:who});localStorage.setItem('fw:me',who);S.loginErr='';S.me=who;lastState='';S.amazon=null;S.itemFinder={id:null};S.finder.forKey='';render();await load();startPolling();}
       catch(ex){S.loginErr=ex.message;err.textContent=ex.message;err.style.display='block';}finally{S.loginBusy=false;btn.disabled=false;}}},
       pwIn,err,btn=el('button',{class:'btn primary',type:'submit',style:'justify-content:center;padding:12px'},'Open the wishlists'))));
   var btn;}
@@ -242,7 +243,7 @@ $('theme-btn').addEventListener('click',()=>{const cur=document.documentElement.
 applyTheme(document.documentElement.dataset.theme||'');
 
 /* ---------- boot ---------- */
-$('who-btn').addEventListener('click',async()=>{try{await api('logout','POST');}catch(e){}S.me=null;S.loaded=false;S.amazon=null;S.itemFinder={id:null};S.finder.forKey='';clearInterval(pollTimer);render();});
+$('who-btn').addEventListener('click',async()=>{try{await api('logout','POST');}catch(e){}S.me=null;S.loaded=false;lastState='';S.amazon=null;S.itemFinder={id:null};S.finder.forKey='';clearInterval(pollTimer);render();});
 S.route=routeFromHash();render();
 (async()=>{try{await load();if(S.me)startPolling();}catch(e){}})();
 })();
