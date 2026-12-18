@@ -71,14 +71,31 @@ export function parseProductPage(html: string, finalUrl: string): Lookup {
   return { title: title.slice(0, 200), price: price.slice(0, 60), notes: notes.slice(0, 1000), image: image.slice(0, 1000), url: finalUrl, source: isAmazon ? 'amazon' : 'web' };
 }
 
+export class LookupBlocked extends Error {}
+
+async function fetchPage(url: string, mobile = false) {
+  const r = await fetch(url, { redirect: 'follow', headers: {
+    'User-Agent': mobile ? 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_4 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.4 Mobile/15E148 Safari/604.1' : UA,
+    'Accept': 'text/html,application/xhtml+xml', 'Accept-Language': 'en-CA,en;q=0.9' } });
+  const html = await r.text();
+  const blocked = r.status === 503 || /Robot Check|api-services-support@amazon\.com|automated access|Enter the characters you see below/i.test(html.slice(0, 30000));
+  return { r, html, blocked };
+}
+
 export async function lookupProduct(input: string): Promise<Lookup> {
   const url = canonicalProductUrl(input);
   if (!url) throw new Error('That does not look like a web link.');
-  const r = await fetch(url, { redirect: 'follow', headers: { 'User-Agent': UA, 'Accept': 'text/html,application/xhtml+xml', 'Accept-Language': 'en-CA,en;q=0.9' } });
-  const html = await r.text();
-  if (r.status === 503 || /Robot Check|api-services-support@amazon\.com|automated access/i.test(html.slice(0, 20000))) throw new Error('Amazon blocked the lookup this time. Fill the fields in by hand or try again in a minute.');
-  if (!r.ok) throw new Error(`The site answered ${r.status}.`);
-  const out = parseProductPage(html, r.url || url);
-  if (!out.title) throw new Error('Could not read a product title from that page.');
-  return out;
+  const isAmazon = /(^|\.)amazon\.[a-z.]+\//i.test(url);
+  let last: { r: Response; html: string; blocked: boolean } | null = null;
+  const attempts = isAmazon ? [url, url.replace('/dp/', '/gp/aw/d/')] : [url];
+  for (let i = 0; i < attempts.length; i++) {
+    try { last = await fetchPage(attempts[i], i === 1); } catch (e: any) { throw new Error('Could not reach that site: ' + (e?.message || e)); }
+    if (!last.blocked && last.r.ok) {
+      const out = parseProductPage(last.html, last.r.url || attempts[i]);
+      if (out.title) return { ...out, url };
+    }
+  }
+  if (last && !last.blocked && !last.r.ok) throw new Error(`The site answered ${last.r.status}.`);
+  if (last?.blocked) throw new LookupBlocked('Amazon blocked the lookup this time.');
+  throw new Error('Could not read a product title from that page.');
 }
