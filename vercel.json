@@ -1,0 +1,10 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "functions": {
+    "api/finder.ts": { "maxDuration": 120 },
+    "api/amazon.ts": { "maxDuration": 60 },
+    "api/sync.ts": { "maxDuration": 300 }
+  },
+  "crons": [{ "path": "/api/sync", "schedule": "0 14 * * *" }],
+  "headers": [{ "source": "/api/(.*)", "headers": [{ "key": "Cache-Control", "value": "no-store" }] }]
+}
