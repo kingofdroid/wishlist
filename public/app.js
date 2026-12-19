@@ -4,7 +4,7 @@ const FAMILY=[{key:'amanda',name:'Amanda',birthday:'1966-02-27'},{key:'robin',na
 const MONTHS=['January','February','March','April','May','June','July','August','September','October','November','December'];
 const OCC={any:'Any occasion',birthday:'Birthday',christmas:'Christmas'};
 const POLL_MS=8000;
-const S={me:null,route:'home',members:{},items:{},res:{},events:[],pitches:[],loaded:false,offline:false,
+const S={me:null,booted:false,route:'home',members:{},items:{},res:{},events:[],pitches:[],loaded:false,offline:false,
   draft:{title:'',url:'',price:'',notes:'',occasion:'any',priority:'2',image:''},
   finder:{forKey:'',brief:'',budget:'',ship:'Canada',occasion:'any',results:null,busy:false,err:''},
   surprise:null,loginErr:'',loginBusy:false,itemFinder:{id:null}};
@@ -18,12 +18,12 @@ async function api(path,method,data){let r;
   try{r=await fetch('/api/'+path,{method:method||'GET',credentials:'same-origin',headers:data?{'Content-Type':'application/json'}:{},body:data?JSON.stringify(data):undefined});}
   catch(e){throw new Error('No connection. Check your internet and try again.');}
   let j={};try{j=await r.json();}catch(e){}
-  if(r.status===401){S.me=null;S.loaded=false;render();throw new Error(j.error||'Sign in first');}
+  if(r.status===401){S.me=null;S.loaded=false;S.booted=true;render();throw new Error(j.error||'Sign in first');}
   if(!r.ok)throw new Error(j.error||('Request failed ('+r.status+')'));
   return j;}
 let lastState='';
-async function load(){try{const st=await api('state');const sig=JSON.stringify([st.me,st.members,st.items,st.reservations,st.events,st.pitches]);if(sig===lastState&&S.loaded){S.offline=false;return;}lastState=sig;S.me=st.me;S.members={};st.members.forEach(m=>{S.members[m.key]=m;});S.items={};st.items.forEach(i=>{S.items[i.id]=i;});S.res={};st.reservations.forEach(r=>{S.res[r.itemId]=r;});S.events=st.events||[];S.pitches=st.pitches||[];S.loaded=true;S.offline=false;render();}
-  catch(e){if(S.me){S.offline=true;renderBanner();}}}
+async function load(){try{const st=await api('state');S.booted=true;const sig=JSON.stringify([st.me,st.members,st.items,st.reservations,st.events,st.pitches]);if(sig===lastState&&S.loaded){S.offline=false;return;}lastState=sig;S.me=st.me;S.members={};st.members.forEach(m=>{S.members[m.key]=m;});S.items={};st.items.forEach(i=>{S.items[i.id]=i;});S.res={};st.reservations.forEach(r=>{S.res[r.itemId]=r;});S.events=st.events||[];S.pitches=st.pitches||[];S.loaded=true;S.offline=false;render();}
+  catch(e){if(!S.booted){S.booted=true;render();}else if(S.me){S.offline=true;renderBanner();}}}
 async function w(fn,okMsg){try{await fn();if(okMsg)toast(okMsg);await load();return true;}catch(e){toast(e.message,true);return false;}}
 let pollTimer=null;function startPolling(){clearInterval(pollTimer);pollTimer=setInterval(()=>{if(document.visibilityState==='visible'&&S.me&&!$('modal').firstChild)load();},POLL_MS);}
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'&&S.me)load();});
@@ -60,8 +60,9 @@ function toast(msg,err){const b=$('banner');const t=el('div',{class:'banner'+(er
 let pendingRender=false;
 function render(){const a=document.activeElement;if(a&&a!==document.body&&$('main').contains(a)&&/^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName)){pendingRender=true;return;}pendingRender=false;
   const main=$('main');
+  if(!S.booted){$('who').hidden=true;$('tabs').replaceChildren();$('banner').replaceChildren();main.replaceChildren(el('div',{class:'login'},el('div',{class:'card muted',style:'text-align:center'},el('span',{class:'spin'}),' Checking who you are…')));return;}
   if(!S.me){$('who').hidden=true;$('tabs').replaceChildren();$('banner').replaceChildren();main.replaceChildren(loginScreen());return;}
-  $('who').hidden=false;$('who-btn').textContent=nameOf(S.me);
+  $('who').hidden=false;$('who-btn').textContent=nameOf(S.me)+' · Switch';
   renderTabs();renderBanner();main.replaceChildren();
   if(!S.loaded){main.append(el('div',{class:'card',html:''},el('span',{class:'spin'}),' Loading the lists…'));return;}
   if(S.route==='home')renderHome(main);else renderList(main,S.route.slice(5));
@@ -84,7 +85,7 @@ function loginScreen(){let who=localStorage.getItem('fw:me')||'';let pw='';
   const sync=()=>{step2.hidden=!who;confirm.textContent=who?'You are signing in as '+nameOf(who)+'. Everything you see will be from '+nameOf(who)+'’s point of view.':'';if(who)setTimeout(()=>pwIn.focus(),0);};
   const btn=step2.querySelector('button');
   const form=el('form',{style:'display:grid;gap:14px',onsubmit:async e=>{e.preventDefault();if(!who)return toast('Choose your name first.',true);if(!pw)return toast('Type the family password.',true);
-      S.loginBusy=true;btn.disabled=true;try{await api('login','POST',{password:pw,me:who});localStorage.setItem('fw:me',who);S.loginErr='';S.me=who;lastState='';S.amazon=null;S.itemFinder={id:null};S.finder.forKey='';render();await load();startPolling();}
+      S.loginBusy=true;btn.disabled=true;try{await api('login','POST',{password:pw,me:who});localStorage.setItem('fw:me',who);S.loginErr='';S.me=who;S.booted=true;lastState='';S.amazon=null;S.itemFinder={id:null};S.finder.forKey='';render();await load();startPolling();}
       catch(ex){S.loginErr=ex.message;err.textContent=ex.message;err.style.display='block';}finally{S.loginBusy=false;btn.disabled=false;}}},
     el('div',{class:'iam'},el('span',{class:'iam-label',text:'I am…'}),sel),warn,confirm,step2);
   sync();
