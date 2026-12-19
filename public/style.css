@@ -98,3 +98,9 @@ textarea.in{min-height:76px;resize:vertical}
 .pill.ok{background:var(--ok-soft);color:var(--ok)}
 .ask{display:flex;justify-content:space-between;align-items:center;gap:14px;flex-wrap:wrap;background:var(--accent);color:var(--on-accent);border-radius:8px;padding:14px 18px;margin:0 0 14px;font-size:14px}
 .ask .btn{background:rgba(255,255,255,.14);color:var(--on-accent);border-color:transparent}.ask .btn.primary{background:var(--on-accent);color:var(--accent)}.ask .btn.ghost{border-color:rgba(255,255,255,.3)}
+.login .card{padding:32px 28px}
+.iam{display:flex;align-items:center;gap:14px}
+.iam-label{font-size:26px;font-weight:600;letter-spacing:-.01em;white-space:nowrap}
+.in.big{font-size:18px;padding:12px 14px;font-weight:500}
+.warn{background:var(--warn-soft);color:var(--ink);border-left:3px solid var(--warn);border-radius:var(--r);padding:12px 14px;font-size:13px;line-height:1.5}
+@media (max-width:420px){.iam{flex-direction:column;align-items:stretch}}

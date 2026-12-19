@@ -77,13 +77,18 @@ function renderBanner(){const b=$('banner');b.replaceChildren();
 function loginScreen(){let who=localStorage.getItem('fw:me')||'';let pw='';
   const pwIn=el('input',{class:'in',id:'login-pw',type:'password',autocomplete:'current-password',placeholder:'Family password',oninput:e=>{pw=e.target.value;}});
   const err=el('div',{class:'banner err',style:'display:'+(S.loginErr?'block':'none'),text:S.loginErr});
-  const people=el('div',{class:'people'},FAMILY.map(f=>el('button',{class:'btn'+(who===f.key?' primary':''),type:'button',onclick:()=>{who=f.key;people.querySelectorAll('button').forEach(b=>b.classList.toggle('primary',b.dataset.k===f.key));},'data-k':f.key},f.name)));
-  return el('div',{class:'login'},el('div',{class:'card'},el('h2',{text:'Who are you?'}),el('p',{class:'muted',style:'margin:0 0 8px;font-size:14px',text:'Pick your name and type the family password. Your own list hides what others plan for you, so pick honestly.'}),
-    people,el('form',{style:'margin-top:14px;display:grid;gap:10px',onsubmit:async e=>{e.preventDefault();if(!who)return toast('Pick your name first.',true);if(!pw)return toast('Type the family password.',true);
+  const sel=el('select',{class:'in big',id:'login-who',onchange:e=>{who=e.target.value;sync();}},el('option',{value:'',disabled:true,selected:!who},'Choose your name…'),FAMILY.map(f=>el('option',{value:f.key,selected:who===f.key},f.name)));
+  const warn=el('div',{class:'warn'},el('strong',{text:'Pick yourself, not someone else. '}),'Logging in as another person shows you what the family has reserved or bought for them, and what they have reserved for you. That spoils surprises for everyone.');
+  const step2=el('div',{style:'display:grid;gap:10px',hidden:!who},el('label',{class:'fl'},'Family password',pwIn),err,el('button',{class:'btn primary',type:'submit',style:'justify-content:center;padding:12px;font-size:14px'},'Open the wishlists'));
+  const confirm=el('div',{class:'muted',style:'font-size:13px',text:''});
+  const sync=()=>{step2.hidden=!who;confirm.textContent=who?'You are signing in as '+nameOf(who)+'. Everything you see will be from '+nameOf(who)+'’s point of view.':'';if(who)setTimeout(()=>pwIn.focus(),0);};
+  const btn=step2.querySelector('button');
+  const form=el('form',{style:'display:grid;gap:14px',onsubmit:async e=>{e.preventDefault();if(!who)return toast('Choose your name first.',true);if(!pw)return toast('Type the family password.',true);
       S.loginBusy=true;btn.disabled=true;try{await api('login','POST',{password:pw,me:who});localStorage.setItem('fw:me',who);S.loginErr='';S.me=who;lastState='';S.amazon=null;S.itemFinder={id:null};S.finder.forKey='';render();await load();startPolling();}
       catch(ex){S.loginErr=ex.message;err.textContent=ex.message;err.style.display='block';}finally{S.loginBusy=false;btn.disabled=false;}}},
-      pwIn,err,btn=el('button',{class:'btn primary',type:'submit',style:'justify-content:center;padding:12px'},'Open the wishlists'))));
-  var btn;}
+    el('div',{class:'iam'},el('span',{class:'iam-label',text:'I am…'}),sel),warn,confirm,step2);
+  sync();
+  return el('div',{class:'login'},el('div',{class:'card'},el('h2',{text:'Family wishlist'}),el('p',{class:'muted',style:'margin:0 0 18px;font-size:14px',text:'Sign in as yourself to see the lists.'}),form));}
 
 /* ---------- home ---------- */
 const fromIso=s=>{const [y,m,d]=s.split('-').map(Number);return new Date(y,m-1,d);};
